@@ -1,12 +1,13 @@
 /** Alertes : filtres, flux en direct, preuve décodée et suivi administrateur (statut + note). */
 import { useEffect, useState } from "react";
 import { api, csvUrl, fmtDate, fmtNum, type FullIncident, type IncidentRow } from "../api.js";
-import { KIND_LABEL, STATUS_CLASS, STATUS_LABEL, coordText } from "../labels.js";
+import { FLAG_CLASS, FLAG_LABEL, KIND_LABEL, STATUS_CLASS, STATUS_LABEL, coordText } from "../labels.js";
 import { Card, Sev, StatusChip, KindChip, Toast, Long } from "../ui.js";
 import { useLive } from "../live.js";
 
 const KINDS = ["", "theft", "theft_shared", "dupe", "grief", "anomaly", "chat"] as const;
 const STATUSES = ["", "new", "seen", "closed", "deleted"] as const;
+const FLAGS = ["", "bug", "fp"] as const;
 const PAGE = 60;
 
 /** Libellés français des clés de preuve (evidence_json) par détecteur. */
@@ -61,6 +62,7 @@ export default function AlertsPage({ route }: { route: string }) {
   const live = useLive();
   const [kind, setKind] = useState<string>("");
   const [status, setStatus] = useState<string>("new");
+  const [flag, setFlag] = useState<string>("");
   const [minSev, setMinSev] = useState("0");
   const [page, setPage] = useState(0);
   const [dir, setDir] = useState<string>("desc");
@@ -76,19 +78,19 @@ export default function AlertsPage({ route }: { route: string }) {
   useEffect(() => {
     let on = true;
     api
-      .incidents({ kind, status, minSeverity: Number(minSev) || 0, dir, limit: PAGE, offset: page * PAGE })
+      .incidents({ kind, status, flag, minSeverity: Number(minSev) || 0, dir, limit: PAGE, offset: page * PAGE })
       .then((r) => {
         if (!on) return;
         setItems(r.items);
         setTotal(r.total);
         const full = Math.min(500, Math.max(1, r.total));
-        api.incidents({ kind, status, minSeverity: Number(minSev) || 0, dir, limit: full, offset: 0 })
+        api.incidents({ kind, status, flag, minSeverity: Number(minSev) || 0, dir, limit: full, offset: 0 })
           .then((all) => { if (on) setIds(all.items.map((x) => x.id)); })
           .catch(() => {});
       })
       .catch((e: Error) => { if (on) setToast(e.message); });
     return () => { on = false; };
-  }, [kind, status, minSev, dir, page, live.lastCycleAt]);
+  }, [kind, status, flag, minSev, dir, page, live.lastCycleAt]);
 
   // détail de l'incident sélectionné dans l'adresse
   useEffect(() => {
@@ -110,10 +112,17 @@ export default function AlertsPage({ route }: { route: string }) {
   };
   const prevEnabled = ids.length > 0 && (selIdx === -1 ? ids.length > 1 : selIdx > 0);
   const nextEnabled = ids.length > 0 && (selIdx === -1 || selIdx < ids.length - 1);
-  const patch = (body: { status?: string; note?: string }) => {
+  const patch = (body: { status?: string; note?: string; flag?: "bug" | "fp" | null }) => {
     if (selId === null) return;
     api.patchIncident(selId, body)
-      .then((d) => { setDetail(d); setNote(d.note ?? ""); setToast(body.status ? `statut « ${STATUS_LABEL[body.status]} » enregistré` : "note enregistrée"); })
+      .then((d) => {
+        setDetail(d); setNote(d.note ?? "");
+        setToast(
+          body.flag !== undefined
+            ? body.flag === null ? "signalement retiré" : `signalement « ${FLAG_LABEL[body.flag]} » enregistré`
+            : body.status ? `statut « ${STATUS_LABEL[body.status]} » enregistré` : "note enregistrée"
+        );
+      })
       .catch((e: Error) => setToast(e.message));
   };
 
@@ -154,6 +163,13 @@ export default function AlertsPage({ route }: { route: string }) {
             ))}
           </select>
 
+          <label>signalement</label>
+          <select value={flag} onChange={(e) => { setFlag(e.target.value); setPage(0); }}>
+            {FLAGS.map((f) => (
+              <option key={f} value={f}>{f === "" ? "tous" : FLAG_LABEL[f]}</option>
+            ))}
+          </select>
+
           <label>sévérité minimale</label>
           <input style={{ width: 60 }} value={minSev} onChange={(e) => { setMinSev(e.target.value); setPage(0); }} />
           <label>ordre</label>
@@ -191,7 +207,10 @@ export default function AlertsPage({ route }: { route: string }) {
                   {(i.x !== null && (i as { wid?: number }).wid) ? <a href={`#/map?wid=${(i as { wid: number }).wid}&x=${Math.round(i.x!)}&z=${Math.round(i.z ?? 0)}`}>carte</a> : null}
                 </td>
                 <td className="right">{fmtNum(i.amount)}</td>
-                <td><StatusChip status={i.status} /></td>
+                <td>
+                  <StatusChip status={i.status} />
+                  {i.flag ? <span className={`chip ${FLAG_CLASS[i.flag]}`} style={{ marginLeft: 4 }}>{FLAG_LABEL[i.flag]}</span> : null}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -214,7 +233,7 @@ function IncidentDetail({ detail, note, setNote, patch }: {
   detail: FullIncident;
   note: string;
   setNote: (v: string) => void;
-  patch: (body: { status?: string; note?: string }) => void;
+  patch: (body: { status?: string; note?: string; flag?: "bug" | "fp" | null }) => void;
 }) {
   const ev = detail.evidence ?? {};
   const scalars = Object.entries(ev).filter(([, v]) => isScalar(v));
@@ -227,6 +246,9 @@ function IncidentDetail({ detail, note, setNote, patch }: {
           {detail.test === 1 ? <p className="muted">issu d'une simulation de validation (masqué des alertes)</p> : null}
           <div className="kv"><span className="k">sévérité</span><b><Sev sev={detail.severity} /></b></div>
           <div className="kv"><span className="k">statut</span><b><StatusChip status={detail.status} /></b></div>
+          {detail.flag ? (
+            <div className="kv"><span className="k">signalement</span><b><span className={`chip ${FLAG_CLASS[detail.flag]}`}>{FLAG_LABEL[detail.flag]}</span></b></div>
+          ) : null}
           <div className="kv"><span className="k">créé le</span><b>{fmtDate(detail.created_at)}</b></div>
           <div className="kv"><span className="k">acteur</span><b>{detail.actor_name ? <a href={`#/players/${detail.uid}`}>{detail.actor_name}</a> : "-"}</b></div>
           <div className="kv"><span className="k">victime</span><b>{detail.victim_name ? <a href={`#/players/${detail.victim_uid}`}>{detail.victim_name}</a> : "-"}</b></div>
@@ -252,6 +274,12 @@ function IncidentDetail({ detail, note, setNote, patch }: {
             <button type="button" className={`st-btn ${STATUS_CLASS.closed}${detail.status === "closed" ? " active" : ""}`} onClick={() => patch({ status: "closed", note })}>fermé</button>
             <button type="button" className={`st-btn ${STATUS_CLASS.deleted}${detail.status === "deleted" ? " active" : ""}`} onClick={() => patch({ status: "deleted", note })} title="l'incident est masqué de l'interface (liste, vue d'ensemble, carte, export CSV)">supprimer</button>
             <span className="muted">jeton d'administration défini dans l'onglet Réglages, enregistré localement</span>
+          </div>
+          <h3>Signalement (pour correction du détecteur)</h3>
+          <div className="flexrow">
+            <button type="button" className={`st-btn st-bug${detail.flag === "bug" ? " active" : ""}`} onClick={() => patch({ flag: "bug", note })} title="l'incident signalé comme bug est exclu du score des joueurs">signaler bug</button>
+            <button type="button" className={`st-btn st-fp${detail.flag === "fp" ? " active" : ""}`} onClick={() => patch({ flag: "fp", note })} title="faux positif : la détection ne correspond pas à la réalité, exclu du score des joueurs">faux positif</button>
+            <button type="button" disabled={detail.flag === null} onClick={() => patch({ flag: null, note })}>retirer le signalement</button>
           </div>
           <label>note interne</label>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="note interne sur cet incident…" />

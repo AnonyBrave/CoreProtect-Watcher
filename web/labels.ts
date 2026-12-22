@@ -26,6 +26,11 @@ export const STATUS_LABEL: Record<string, string> = {
 
 export const STATUS_CLASS: Record<string, string> = { new: "st-new", seen: "st-seen", closed: "st-closed", deleted: "st-deleted" };
 
+/** Signalement opérateur : bug (erreur du détecteur) ou faux positif. */
+export const FLAG_LABEL: Record<string, string> = { bug: "bug", fp: "faux positif" };
+
+export const FLAG_CLASS: Record<string, string> = { bug: "flag-bug", fp: "flag-fp" };
+
 export const stateClass = (state: string): string => (state === "owned" ? "owned" : state === "public" ? "public" : state === "ambiguous" ? "ambiguous" : "untracked");
 
 /** Couleur de la pastille de sévérité selon les paliers d'alerte. */

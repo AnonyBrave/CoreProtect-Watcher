@@ -49,6 +49,7 @@ export interface FullIncident {
   kind: string;
   severity: number;
   status: string;
+  flag: string | null;
   note: string | null;
   created_at: number;
   uid: number | null;
@@ -93,6 +94,7 @@ export interface IncidentRow {
   kind: string;
   severity: number;
   status: string;
+  flag: string | null;
   note: string | null;
   created_at: number;
   actor: string | null;
@@ -163,7 +165,7 @@ export const api = {
     return json<{ items: IncidentRow[]; total: number }>(`/api/incidents?${qs.toString()}`);
   },
   incidentDetail: (id: number) => json<FullIncident>(`/api/incidents/${id}`),
-  patchIncident: (id: number, body: { status?: string; note?: string }) =>
+  patchIncident: (id: number, body: { status?: string; note?: string; flag?: "bug" | "fp" | null }) =>
     json<FullIncident>(`/api/incidents/${id}`, { method: "POST", headers: adminHeaders(), body: JSON.stringify(body) }),
   houses: () => json<Record<string, unknown>[]>("/api/houses"),
   map: (wid: number, x0: number, x1: number, z0: number, z1: number) =>
