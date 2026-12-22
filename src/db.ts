@@ -262,6 +262,8 @@ ensureColumn("blk", "test", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("container_evt", "test", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("session_evt", "test", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("incident", "test", "INTEGER NOT NULL DEFAULT 0");
+// Signalement opérateur : bug (erreur du détecteur) ou faux positif. Exclu du score des joueurs.
+ensureColumn("incident", "flag", "TEXT");
 ensureColumn("container_owner", "locked", "INTEGER NOT NULL DEFAULT 0");
 // Volume déposé / retiré par joueur : flux net d'un conteneur (dupe + vol entre copropriétaires).
 ensureColumn("usage_stat", "dep_vol", "INTEGER NOT NULL DEFAULT 0");

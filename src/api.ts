@@ -357,6 +357,7 @@ export function createApp(): FastifyInstance {
     const q = req.query as Record<string, string | undefined>;
     const kind = q.kind ?? "";
     const status = q.status ?? "";
+    const flag = q.flag ?? "";
     const limit = Math.min(200, num(q.limit, 60));
     const offset = num(q.offset, 0);
 
@@ -373,22 +374,22 @@ export function createApp(): FastifyInstance {
 
     const items = db
       .prepare(
-        `SELECT i.id,i.kind,i.severity,i.status,i.note,i.created_at,i.uid,p.name actor,
+        `SELECT i.id,i.kind,i.severity,i.status,i.flag,i.note,i.created_at,i.uid,p.name actor,
                 i.victim_uid,v.name victim,i.wid,w.name world,i.x,i.y,i.z,i.container_key,i.amount,i.window_start,i.window_end
          FROM incident i LEFT JOIN player p ON p.uid=i.uid LEFT JOIN player v ON v.uid=i.victim_uid
          LEFT JOIN world w ON w.wid=i.wid
-         WHERE i.test=0 AND (?='' OR i.kind=?) AND (?='' OR i.status=?) AND COALESCE(i.severity,0) >= ?${delClause}
+         WHERE i.test=0 AND (?='' OR i.kind=?) AND (?='' OR i.status=?) AND (?='' OR i.flag=?) AND COALESCE(i.severity,0) >= ?${delClause}
            AND (? IS NULL OR i.wid=?)
            AND (COALESCE(i.x,-2147483647) BETWEEN ? AND ?)
            AND (COALESCE(i.z,-2147483647) BETWEEN ? AND ?)
          ORDER BY i.created_at ${dirSql}, i.id ${dirSql} LIMIT ? OFFSET ?`
       )
-      .all(kind, kind, status, status, num(q.minSeverity, 0), wid, wid, x0 ?? -2147483647, x1 ?? 2147483647, z0 ?? -2147483647, z1 ?? 2147483647, limit, offset);
+      .all(kind, kind, status, status, flag, flag, num(q.minSeverity, 0), wid, wid, x0 ?? -2147483647, x1 ?? 2147483647, z0 ?? -2147483647, z1 ?? 2147483647, limit, offset);
 
     const where =
-      `WHERE i.test=0 AND (?='' OR i.kind=?) AND (?='' OR i.status=?) AND COALESCE(i.severity,0) >= ?${delClause}` +
+      `WHERE i.test=0 AND (?='' OR i.kind=?) AND (?='' OR i.status=?) AND (?='' OR i.flag=?) AND COALESCE(i.severity,0) >= ?${delClause}` +
       (wid !== null ? " AND i.wid=?" : "");
-    const total = (db.prepare(`SELECT COUNT(*) c FROM incident i ${where}`).get(...(wid !== null ? [kind, kind, status, status, num(q.minSeverity, 0), wid] : [kind, kind, status, status, num(q.minSeverity, 0)])) as { c: number }).c;
+    const total = (db.prepare(`SELECT COUNT(*) c FROM incident i ${where}`).get(...(wid !== null ? [kind, kind, status, status, flag, flag, num(q.minSeverity, 0), wid] : [kind, kind, status, status, flag, flag, num(q.minSeverity, 0)])) as { c: number }).c;
     return { items, total };
   });
 
@@ -400,17 +401,26 @@ export function createApp(): FastifyInstance {
 
   app.post("/api/incidents/:id", { preHandler: [requireAdmin] }, async (req, reply) => {
     const id = num((req.params as { id: string }).id);
-    const body = (req.body ?? {}) as { status?: string; note?: string };
+    const body = (req.body ?? {}) as { status?: string; note?: string; flag?: "bug" | "fp" | null };
     if (!db.prepare("SELECT id FROM incident WHERE id=?").get(id)) return notFound(reply);
 
     const STATUSES_OK = ["new", "seen", "closed", "deleted"];
     if (body.status !== undefined && !STATUSES_OK.includes(body.status)) {
       return reply.code(400).send({ error: "statut invalide" });
     }
+    const FLAGS_OK = ["bug", "fp"];
+    if (body.flag !== undefined && body.flag !== null && !FLAGS_OK.includes(body.flag)) {
+      return reply.code(400).send({ error: "signalement invalide" });
+    }
 
-    db.prepare("UPDATE incident SET status=COALESCE(?,status), note=COALESCE(?,note) WHERE id=?").run(
+    // flag : null explicite retire le signalement ; absent = conserve la valeur actuelle.
+    const cur = db.prepare("SELECT flag FROM incident WHERE id=?").get(id) as { flag: string | null };
+    const newFlag = body.flag !== undefined ? body.flag : cur.flag;
+
+    db.prepare("UPDATE incident SET status=COALESCE(?,status), note=COALESCE(?,note), flag=? WHERE id=?").run(
       body.status ?? null,
       body.note ?? null,
+      newFlag,
       id
     );
     const r = incidentFull(id);
