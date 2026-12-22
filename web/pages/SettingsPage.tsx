@@ -117,14 +117,18 @@ export default function SettingsPage() {
       setSqUrl(sm.url ?? "");
       setSqMap(Object.fromEntries(Object.entries(sm.worlds ?? {}).map(([k, v]) => [Number(k), String(v)])));
 
-      setTokenState(s.adminToken);
-      setAdminToken(s.adminToken);
-
       api.worlds().then((ws) => setWorldNames(ws)).catch(() => {});
       squaremapWorldsList().then((r) => setSqNames((r.worlds ?? []).map((w) => w.name))).catch(() => {});
       api.imports().then((r) => { setImportDir(r.dir); setImportFiles(r.files); }).catch(() => {});
     }).catch((e: Error) => setToast(e.message));
   }, []);
+
+  // Le message disparaît de lui-même au bout de quelques secondes.
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   const save = () => {
     const body = {
@@ -305,8 +309,8 @@ export default function SettingsPage() {
                   <tr key={f.file}>
                     <td>{f.file}</td>
                     <td>{f.state === "done" ? "importé" : f.state === "pending" ? "en attente" : "échec de lecture"}</td>
-                    <td className="right">{(f.bytes / 1024).toFixed(0)} Ki</td>
-                    <td className="right">{f.rows >= 0 ? f.rows : "-"}</td>
+                    <td className="right">{((f.bytes ?? 0) / 1024).toFixed(0)} Ki</td>
+                    <td className="right">{f.rows !== null && f.rows >= 0 ? f.rows : "-"}</td>
                     <td>{new Date((f.mtime ?? 0) * 1000).toLocaleString("fr-FR")}</td>
                   </tr>
                 ))}

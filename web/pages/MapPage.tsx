@@ -86,7 +86,8 @@ export default function MapPage({ route }: { route: string }) {
   const layersRef = useRef(layersOn);
   layersRef.current = layersOn;
 
-  const toLatLng = (x: number, z: number) => L.latLng(-z * scaleRef.current, x * scaleRef.current);
+  // Tuple [lat, lng] : accepted par L.rectangle (bounds) comme par marker/setView.
+  const toLatLng = (x: number, z: number): [number, number] => [-z * scaleRef.current, x * scaleRef.current];
 
   useEffect(() => {
     squaremapSettings().then((c) => setCfg(c));
@@ -339,7 +340,7 @@ export default function MapPage({ route }: { route: string }) {
             L.marker(toLatLng(p.x, p.z), {
               icon: L.divIcon({ className: "sqplayer", html: `<img src="${head}" width="16" height="16"/><span class="sqname">${p.name}</span>` }),
             })
-              .bindTooltip(`${p.name}`, { direction: "top", temporary: true, offset: [0, -8] })
+              .bindTooltip(`${p.name}`, { direction: "top", offset: [0, -8] })
               .addTo(layer);
           }
         })

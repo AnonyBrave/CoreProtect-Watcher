@@ -12,7 +12,17 @@ export function setAdminToken(token: string): void {
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, init);
-  if (!r.ok) throw new Error(`${path} → http ${r.status}`);
+  if (!r.ok) {
+    // Le serveur renvoie son message d'erreur en JSON : on l'affiche plutôt qu'un code HTTP brut.
+    let msg = `http ${r.status}`;
+    try {
+      const body = (await r.json()) as { error?: string };
+      if (body.error) msg = body.error;
+    } catch {
+      /* corps non JSON : on garde le code HTTP */
+    }
+    throw new Error(msg);
+  }
   return (await r.json()) as T;
 }
 
@@ -75,7 +85,6 @@ export interface FullIncident {
 export interface SettingsData {
   settings: Record<string, unknown>;
   keys: string[];
-  adminToken: string;
 }
 
 export interface OverviewData {
@@ -100,6 +109,7 @@ export interface IncidentRow {
   actor: string | null;
   victim: string | null;
   world: string | null;
+  wid: number | null;
   x: number | null;
   y: number | null;
   z: number | null;
@@ -225,8 +235,6 @@ export interface ImportFile {
   rows: number | null;
   state: "done" | "pending" | "failed";
 }
-
-export const imports = (): Promise<{ dir: string; files: ImportFile[] }> => json("/api/imports");
 
 /** Proxy SquareMap : instance configurée, mondes de l'instance, spawn/zoom d'un monde, joueurs suivis. */
 export interface SquaremapCfg {

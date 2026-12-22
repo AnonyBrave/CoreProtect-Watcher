@@ -100,7 +100,7 @@ export default function OverviewPage() {
 
         <Card title="Incidents ouverts par nature">
           {ov.incidentsOpen.length === 0 ? (
-            <div className="muted">Aucun incident ouvert. Le pipeline survele en continu.</div>
+            <div className="muted">Aucun incident ouvert. Le pipeline surveille en continu.</div>
           ) : (
             ov.incidentsOpen.map((k) => (
               <div key={k.kind} className="flexrow" style={{ marginBottom: 6 }}>
@@ -127,7 +127,7 @@ export default function OverviewPage() {
                   <td>
                     <span style={{ color: playerColor(p.uid) }}>● </span>
                     {p.name ?? p.uid}
-                    {p.is_whitelisted ? " · <exempté>" : ""}
+                    {p.is_whitelisted ? " · protégé" : ""}
                   </td>
                   <td className="right">{fmtNum(p.total_placed)}</td>
                   <td className="right">{fmtNum(p.total_broken)}</td>

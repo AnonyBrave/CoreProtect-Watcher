@@ -388,8 +388,14 @@ export function createApp(): FastifyInstance {
 
     const where =
       `WHERE i.test=0 AND (?='' OR i.kind=?) AND (?='' OR i.status=?) AND (?='' OR i.flag=?) AND COALESCE(i.severity,0) >= ?${delClause}` +
-      (wid !== null ? " AND i.wid=?" : "");
-    const total = (db.prepare(`SELECT COUNT(*) c FROM incident i ${where}`).get(...(wid !== null ? [kind, kind, status, status, flag, flag, num(q.minSeverity, 0), wid] : [kind, kind, status, status, flag, flag, num(q.minSeverity, 0)])) as { c: number }).c;
+      (wid !== null ? " AND i.wid=?" : "") +
+      " AND (COALESCE(i.x,-2147483647) BETWEEN ? AND ?)" +
+      " AND (COALESCE(i.z,-2147483647) BETWEEN ? AND ?)";
+    // Le total applique exactement les mêmes filtres que la liste (zone incluse), sinon la pagination ment.
+    const total = (db.prepare(`SELECT COUNT(*) c FROM incident i ${where}`).get(
+      ...(wid !== null ? [kind, kind, status, status, flag, flag, num(q.minSeverity, 0), wid] : [kind, kind, status, status, flag, flag, num(q.minSeverity, 0)]),
+      x0 ?? -2147483647, x1 ?? 2147483647, z0 ?? -2147483647, z1 ?? 2147483647
+    ) as { c: number }).c;
     return { items, total };
   });
 
@@ -445,7 +451,8 @@ export function createApp(): FastifyInstance {
       const s = v === null || v === undefined ? "" : String(v);
       return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const csv = [head.join(";"), ...rows.map((r) => Object.values(r).map(esc).join(";"))].join("\n");
+    // BOM UTF-8 : Excel Windows reconnaît les accents français sans configuration.
+    const csv = "\uFEFF" + [head.join(";"), ...rows.map((r) => Object.values(r).map(esc).join(";"))].join("\n");
     return reply.header("content-type", "text/csv; charset=utf-8").send(csv);
   });
 
@@ -507,7 +514,8 @@ export function createApp(): FastifyInstance {
       const row = db.prepare("SELECT value FROM setting WHERE key=?").get(k) as { value: string } | undefined;
       settings[k] = parseJson(row?.value, null);
     }
-    return { settings, keys: SETTING_KEYS, adminToken: cfg.adminToken };
+    // Le jeton d'administration n'est jamais renvoyé : il vit dans .env et dans le navigateur.
+    return { settings, keys: SETTING_KEYS };
   });
 
   app.post("/api/settings", { preHandler: [requireAdmin] }, async (req) => {

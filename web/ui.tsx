@@ -1,6 +1,6 @@
 /** Primitives d'interface partagées (cartes, pastilles, barres). */
 import type { ReactNode } from "react";
-import { severityClass, stateClass, STATUS_LABEL, KIND_LABEL } from "./labels.js";
+import { severityClass, stateClass, STATUS_LABEL, STATUS_CLASS, KIND_LABEL } from "./labels.js";
 
 export const Card = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="card">
@@ -24,8 +24,6 @@ export const StatusChip = ({ status, count = 0 }: { status: string; count?: numb
   </span>
 );
 
-const STATUS_CLASS: Record<string, string> = { new: "st-new", seen: "st-seen", closed: "st-closed", deleted: "st-deleted" };
-
 export const KindChip = ({ kind }: { kind: string }) => (
   <span className="chip public">{KIND_LABEL[kind] ?? kind}</span>
 );
@@ -44,22 +42,6 @@ export const LiveLine = ({ connected, lastCycle }: { connected: boolean; lastCyc
 );
 
 export const Toast = ({ text }: { text: string }) => <div className="toast">{text}</div>;
-
-/** Clavier / sélection simple pour les filtres. */
-export function Select<T extends string>({ value, options, onChange, label }: { value: T | ""; options: readonly T[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div>
-      <label>{label}</label>
-      <select value={value} onChange={(e) => onChange(e.target.value as T)}>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o === "" ? "tous" : o}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
 
 /** Enveloppe avec barre de défilement quand la liste dépasse 8 éléments. */
 export const Long = ({ count, children }: { count: number; children: ReactNode }) =>

@@ -17,7 +17,7 @@ const EV_LABELS: Record<string, string> = {
   owner_name: "propriétaire",
   items: "objets retirés",
   total_amount: "quantité totale",
-  events: "événements d'événement",
+  events: "nombre d'événements",
   event_rowids: "ligne(s) d'événement",
   terms: "barème de sévérité",
   home_of_container: "maison du conteneur",
@@ -101,6 +101,13 @@ export default function AlertsPage({ route }: { route: string }) {
       .catch((e: Error) => { if (on) setToast(e.message); });
     return () => { on = false; };
   }, [selId]);
+
+  // Le message disparaît de lui-même au bout de quelques secondes.
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   const selIdx = selId === null ? -1 : ids.indexOf(selId);
   const goNeighbor = (delta: number) => {
@@ -204,7 +211,7 @@ export default function AlertsPage({ route }: { route: string }) {
                 <td className="muted">
                   {coordText(i.x, i.y, i.z)} {i.world ? `· ${i.world}` : ""}
                   {" "}
-                  {(i.x !== null && (i as { wid?: number }).wid) ? <a href={`#/map?wid=${(i as { wid: number }).wid}&x=${Math.round(i.x!)}&z=${Math.round(i.z ?? 0)}`}>carte</a> : null}
+                  {i.x !== null && i.wid ? <a href={`#/map?wid=${i.wid}&x=${Math.round(i.x)}&z=${Math.round(i.z ?? 0)}`}>carte</a> : null}
                 </td>
                 <td className="right">{fmtNum(i.amount)}</td>
                 <td>
@@ -257,10 +264,12 @@ function IncidentDetail({ detail, note, setNote, patch }: {
             <span className="k">position</span>
             <b>
               {coordText(detail.x, detail.y, detail.z)}
-              {" "}
-              {detail.x !== null ? <a href={`#/map?wid=${detail.wid ?? 1}&x=${Math.round(detail.x)}&z=${Math.round(detail.z ?? 0)}`}>voir sur la carte</a> : null}
-              {" "}
-              {detail.x !== null ? <a href={`#/map?wid=${detail.wid ?? 1}&x=${Math.round(detail.x)}&z=${Math.round(detail.z ?? 0)}`}>voir sur la carte</a> : null}
+              {detail.x !== null ? (
+                <>
+                  {" "}
+                  <a href={`#/map?wid=${detail.wid ?? 1}&x=${Math.round(detail.x)}&z=${Math.round(detail.z ?? 0)}`}>voir sur la carte</a>
+                </>
+              ) : null}
             </b>
           </div>
           <div className="kv"><span className="k">conteneur</span><b>{detail.container_key ?? "-"}</b></div>
