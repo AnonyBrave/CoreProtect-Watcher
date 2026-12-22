@@ -3,7 +3,8 @@
 const TOKEN_KEY = "cp-admin-token";
 
 export function getAdminToken(): string {
-  return localStorage.getItem(TOKEN_KEY) ?? "coreprotect-watcher-admin";
+  // Aucun jeton par défaut : le serveur exige un vrai CP_ADMIN_TOKEN, saisi dans Réglages.
+  return localStorage.getItem(TOKEN_KEY) ?? "";
 }
 
 export function setAdminToken(token: string): void {

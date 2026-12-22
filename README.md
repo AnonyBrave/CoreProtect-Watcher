@@ -116,7 +116,7 @@ gzip data/imports/co_item.sql        # .sql.gz files are accepted too
 | `CP_SOURCE` | `auto` | Data source: `auto`, `mysql`, `files` |
 | `CP_IMPORT_DIR` | `data/imports` | Import directory for SQL files (.sql, .sql.gz) |
 | `CP_WATCHER_PORT` | `8765` | API + UI port (`CP_SENTRY_PORT` read as fallback) |
-| `CP_ADMIN_TOKEN` | `coreprotect-watcher-admin` | Token for API writes; must be changed. |
+| `CP_ADMIN_TOKEN` | *(none — required)* | Token for API writes. The server refuses to start without it, and rejects the old public default. Generate one with `openssl rand -hex 24`. |
 | `CP_INGEST_SECONDS` | `30` (`.env`: 120) | Ingestion frequency |
 | `CP_RECOMPUTE_MINUTES` | `10` (`.env`: 60) | Full recomputation frequency |
 | `DISCORD_WEBHOOK_URL` | `` | Webhook; empty = notifications disabled |
@@ -125,7 +125,7 @@ gzip data/imports/co_item.sql        # .sql.gz files are accepted too
 ## Security
 
 - `.env` contains the MySQL password: git ignores it, and only fictional coordinates are published in `.env.example`.
-- The admin token protects API writes (`POST /api/settings`, `POST /api/incidents/:id`, `POST /api/cycle/run`). It must be customized; if a browser kept an old token, re-enter it in Settings.
+- The admin token protects API writes (`POST /api/settings`, `POST /api/incidents/:id`, `POST /api/cycle/run`). It is required at startup (no hardcoded default) and is never returned by the API; if a browser kept an old token, re-enter it in Settings.
 - A GitHub PAT only belongs in the credential store (Git) or DockGe secrets: never in a Compose stack (`context:` as git URL), nor in a committed `.env`. For pulling the image from GHCR, authentication is not needed while the package stays public; do not embed tokens into any stack.
 - The UI is not authenticated: reserve it to trusted networks (LAN / VPN), and keep a strong token in front of all writes.
 

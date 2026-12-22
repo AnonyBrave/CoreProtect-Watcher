@@ -46,6 +46,20 @@ if (!["auto", "mysql", "files"].includes(rawSource)) {
   throw new Error(`CP_SOURCE invalide : ${rawSource} (attendu auto|mysql|files)`);
 }
 
+// Jeton d'administration : obligatoire, sans valeur par défaut publique.
+// Le repo étant public, un jeton codé en dur serait connu de tous.
+const adminToken = process.env.CP_ADMIN_TOKEN;
+if (!adminToken) {
+  throw new Error(
+    "CP_ADMIN_TOKEN manquant : définis un jeton aléatoire (par exemple « openssl rand -hex 24 ») dans .env ou dans l'environnement du conteneur."
+  );
+}
+if (adminToken === `${APP_NAME}-admin`) {
+  throw new Error(
+    "CP_ADMIN_TOKEN vaut l'ancien jeton par défaut public : choisis une valeur aléatoire (par exemple « openssl rand -hex 24 »)."
+  );
+}
+
 export const cfg = {
   mysql: {
     host: env("CP_DB_HOST", "192.168.1.30"),
@@ -55,7 +69,7 @@ export const cfg = {
     database: env("CP_DB_NAME", "coreprotect"),
   },
   port: Number(envLegacy("CP_WATCHER_PORT", "CP_SENTRY_PORT", "8765")),
-  adminToken: env("CP_ADMIN_TOKEN", `${APP_NAME}-admin`),
+  adminToken,
   discordWebhook: env("DISCORD_WEBHOOK_URL", ""),
   dbFile: resolveDbFile(),
   ingestSeconds: Number(env("CP_INGEST_SECONDS", "30")),
