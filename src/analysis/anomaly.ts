@@ -10,6 +10,28 @@ interface Wt { [k: string]: number }
 function th(): Th { return getSetting("thresholds_json", {} as Th); }
 function wts(): Wt { return getSetting("weights_json", {} as Wt); }
 
+/** Codes d'action co_item (listes configurables : la sémantique varie selon les versions de CoreProtect). */
+interface ItemAct { drop: number[]; pickup: number[]; spawn: number[] }
+function itemActs(): ItemAct {
+  const a = getSetting("item_action_json", { drop: [0], pickup: [1, 2], spawn: [3] } as Record<string, number[]>);
+  return { drop: a.drop ?? [0], pickup: a.pickup ?? [1, 2], spawn: a.spawn ?? [3] };
+}
+
+/** Activités « autres que les sessions » dans la fenêtre : preuve d'une présence réelle en jeu.
+ *  Chat, ramassage d'objets (actions configurées), interactions avec conteneurs, interactions
+ *  blocs (portes, leviers, boutons…). Utilisé par le détecteur déco-reco. */
+interface Act { chat: number; pickups: number; containers: number; interacts: number }
+function otherActivity(uid: number, startT: number, endT: number): Act {
+  const chat = (db.prepare("SELECT COUNT(*) n FROM chat_evt WHERE uid=? AND time BETWEEN ? AND ?").get(uid, startT, endT) as { n: number }).n;
+  const pickup = itemActs().pickup;
+  const pickups = (db.prepare(
+    `SELECT COUNT(*) n FROM item_evt WHERE uid=? AND time BETWEEN ? AND ? AND action IN (${pickup.map(() => "?").join(",")})`
+  ).get(uid, startT, endT, ...pickup) as { n: number }).n;
+  const containers = (db.prepare("SELECT COUNT(*) n FROM container_evt WHERE uid=? AND time BETWEEN ? AND ?").get(uid, startT, endT) as { n: number }).n;
+  const interacts = (db.prepare("SELECT COUNT(*) n FROM blk WHERE uid=? AND time BETWEEN ? AND ? AND action=2").get(uid, startT, endT) as { n: number }).n;
+  return { chat, pickups, containers, interacts };
+}
+
 const fakeStmt = db.prepare("SELECT is_fake FROM player WHERE uid=?");
 const whiteStmt = db.prepare("SELECT is_whitelisted FROM player WHERE uid=?");
 const clusterInfo = db.prepare(
@@ -19,7 +41,10 @@ const clusterInfo = db.prepare(
 interface SessionEvent { rowid: number; time: number; uid: number; wid: number | null; x: number | null; y: number | null; z: number | null; action: number }
 interface BlkEvent { rowid: number; time: number; uid: number; wid: number; x: number; y: number; z: number }
 
-/** Churn de sessions : se reconnecter sans construire est le comportement typique du voleur qui repère. */
+/** Déco-reco : se reconnecter sans construire est le comportement typique du voleur qui repère.
+ *  En mid-game, ne pas construire est courant : on n'alerte que si le joueur a eu d'autres
+ *  activités dans la fenêtre (chat, ramassage, conteneurs, interactions portes/leviers…) —
+ *  une boucle de reconnexion purement inerte est du bruit technique, pas une anomalie. */
 export function detectChurn(scanFromRowid: number): { created: number; eventsScanned: number; skipped: Record<string, number> } {
   const rows = db.prepare(
     "SELECT rowid,time,uid,wid,x,y,z,action FROM session_evt WHERE rowid > ? AND uid NOT NULL ORDER BY time, rowid"
@@ -31,7 +56,7 @@ export function detectChurn(scanFromRowid: number): { created: number; eventsSca
   const window = t.churn_window_sec ?? 86400; // une journée d'observations par joueur
   const maxPlaced = t.churn_max_placed ?? 5;
 
-  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, below_threshold: 0, duplicate_window: 0 };
+  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, below_threshold: 0, duplicate_window: 0, no_activity: 0 };
 
   const byUid = new Map<number, SessionEvent[]>();
   for (const r of rows) {
@@ -63,6 +88,14 @@ export function detectChurn(scanFromRowid: number): { created: number; eventsSca
       const built = (placedCount.get(uid, startT, endT) as { n: number }).n;
       if (built > maxPlaced) { skipped.below_threshold += seg.length; continue; }
 
+      // Exigence d'activité : sans rien d'autre que des sessions (ni chat, ni ramassage, ni
+      // conteneur, ni interaction), la déco-reco est du bruit technique, pas une anomalie.
+      const act = otherActivity(uid, startT, endT);
+      if (act.chat + act.pickups + act.containers + act.interacts === 0) {
+        skipped.no_activity++;
+        continue;
+      }
+
       const segEnd = seg[seg.length - 1].time;
       // Le rejeu du curseur peut re-segmenter la même journée avec un premier événement différent
       // (clé event_rowid différente) : on refuse toute fenêtre qui chevauche un churn déjà créé.
@@ -80,6 +113,10 @@ export function detectChurn(scanFromRowid: number): { created: number; eventsSca
         logins,
         logouts: seg.filter((e) => e.action === 1).length,
         blocks_placed: built,
+        chat_messages: act.chat,
+        item_pickups: act.pickups,
+        container_events: act.containers,
+        block_interactions: act.interacts,
         positions: seg.slice(0, 8).map((e) => ({ x: e.x, y: e.y, z: e.z, wid: e.wid })),
         session_rowids: seg.map((e) => e.rowid),
         terms: { base, login_part: +loginPart.toFixed(2) },

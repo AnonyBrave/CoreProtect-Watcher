@@ -12,7 +12,7 @@ const WEIGHT_LABELS: Record<string, string> = {
   session_bonus: "bonus session ouverte",
   grief_base: "grief : base",
   tnt_base: "TNT : base",
-  churn_base: "churn : base",
+  churn_base: "déco-reco : base",
   chat_base: "propos : base",
   command_base: "commande : base",
   chat_hit_max: "plafond bonus mots surveillés",
@@ -45,9 +45,9 @@ const THRESHOLD_LABELS: Record<string, string> = {
   grief_min_blocks: "grief : blocs cassés minimum",
   grief_window_sec: "grief : fenêtre (secondes)",
   tnt_min_blocks: "TNT : poses minimum",
-  churn_min_logins: "churn : connexions minimum",
-  churn_window_sec: "churn : fenêtre (secondes)",
-  churn_max_placed: "churn : blocs posés maximum",
+  churn_min_logins: "déco-reco : connexions minimum",
+  churn_window_sec: "déco-reco : fenêtre (secondes)",
+  churn_max_placed: "déco-reco : blocs posés maximum",
 };
 
 /** Fusion des clés connues et des clés supplémentaires du fichier de réglages. */

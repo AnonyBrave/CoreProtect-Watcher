@@ -109,6 +109,7 @@ export interface IncidentRow {
   created_at: number;
   actor: string | null;
   victim: string | null;
+  victim_uid: number | null;
   world: string | null;
   wid: number | null;
   x: number | null;

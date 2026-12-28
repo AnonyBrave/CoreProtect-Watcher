@@ -9,6 +9,17 @@ export const KIND_LABEL: Record<string, string> = {
   chat: "Propos / commande",
 };
 
+/** La nature « anomaly » couvre deux détecteurs : déco-reco (reconnexions répétées sans construire,
+ *  sans victime) et TNT (posée dans la zone d'autrui, avec victime). */
+export function anomalyLabel(victimUid: number | null | undefined): string {
+  return victimUid === null || victimUid === undefined ? "Déco-reco" : "TNT";
+}
+
+/** Étiquette lisible d'un incident : la nature « anomaly » est affinée par la présence d'une victime. */
+export function kindLabel(kind: string, victimUid?: number | null): string {
+  return kind === "anomaly" ? anomalyLabel(victimUid) : KIND_LABEL[kind] ?? kind;
+}
+
 export const STATE_LABEL: Record<string, string> = {
   owned: "possédé",
   public: "public",

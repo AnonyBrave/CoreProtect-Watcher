@@ -38,6 +38,7 @@ type OverlapFn = (
 const insSess = db.prepare("INSERT INTO session_evt(rowid,time,uid,wid,x,y,z,action) VALUES(?,?,?,?,?,?,?,?)");
 const insBlk = db.prepare("INSERT INTO blk(rowid,time,uid,wid,x,y,z,type_id,action,rolled_back) VALUES(?,?,?,?,?,?,?,?,?,?)");
 const insItem = db.prepare("INSERT INTO item_evt(rowid,time,uid,wid,x,y,z,type_id,amount,action,rolled_back) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+const insChat = db.prepare("INSERT INTO chat_evt(rowid,time,uid,wid,x,y,z,msg) VALUES(?,?,?,?,?,?,?,?)");
 const insPlayer = db.prepare("INSERT OR REPLACE INTO player(uid,name,is_fake,is_whitelisted) VALUES(?,?,0,0)");
 const countStmt = db.prepare("SELECT COUNT(*) n FROM incident WHERE kind=? AND uid=?");
 const count = (kind: string, uid: number): number => (countStmt.get(kind, uid) as { n: number }).n;
@@ -61,6 +62,12 @@ test("churn : le rejeu du curseur ne recrée pas de doublon, mais détecte une v
   insPlayer.run(40, "Xelrez");
   // 40 événements (20 logins + 20 logouts alternés), rowid 1..40, temps 1000..9775.
   for (let k = 0; k < 40; k++) insSess.run(1 + k, 1000 + k * 225, 40, 1, 0, 64, 0, k % 2);
+  // Activités dans les fenêtres : la déco-reco n'est comptée comme anomalie que si le joueur
+  // a autre chose que des sessions (voir le test « sans autre activité »).
+  insChat.run(1, 2000, 40, 1, 0, 64, 0, "salut");
+  insChat.run(2, 5000, 40, 1, 0, 64, 0, "allo");
+  insChat.run(3, 9000, 40, 1, 0, 64, 0, "à plus");
+  insChat.run(4, 200050, 40, 1, 0, 64, 0, "coucou");
 
   // Cycle 1 : curseur initialisé à la position courante (comme initCursors), rejeu 200 → départ 0.
   setCursor("churn_scan_rowid", maxRowid("session_evt"));
@@ -191,6 +198,38 @@ test("dupe sol : le glissement du curseur ne recrée pas de doublon de fenêtre"
   const [bf3, itf3] = dupeScanCursors();
   detectDupes(bf3, itf3);
   assert.equal(count("dupe", 77), 1, "un seul incident dupe-sol pour ce joueur");
+});
+
+test("churn déco-reco : sans autre activité pas d'anomalie ; chaque canal d'activité compte", () => {
+  db.prepare("DELETE FROM incident").run();
+  const base = maxRowid("session_evt");
+  const seedSessions = (uid: number, t0: number, rowidBase: number): void => {
+    insPlayer.run(uid, `Joueur${uid}`);
+    // 26 événements : 13 logins (k pair) + 13 logouts, intervalles 100 s.
+    for (let k = 0; k < 26; k++) insSess.run(rowidBase + k, t0 + k * 100, uid, 1, 0, 64, 0, k % 2);
+  };
+  seedSessions(80, 400000, base + 1);   // inerte : aucune autre activité
+  seedSessions(81, 410000, base + 27);  // chat
+  seedSessions(82, 420000, base + 53);  // ramassage d'objets
+  seedSessions(83, 430000, base + 79);  // interaction conteneur
+  seedSessions(84, 440000, base + 105); // interaction blocs (porte…)
+  insChat.run(maxRowid("chat_evt") + 1, 410050, 81, 1, 0, 64, 0, "coucou");
+  insItem.run(maxRowid("item_evt") + 1, 420050, 82, 1, 0, 64, 0, 1, 1, 1, 0);
+  db.prepare(
+    "INSERT INTO container_evt(rowid,time,uid,wid,x,y,z,item_id,amount,action,rolled_back) VALUES(1,430050,83,1,0,64,0,1,1,0,0)"
+  ).run();
+  insBlk.run(maxRowid("blk") + 1, 440050, 84, 1, 0, 64, 0, 3, 2, 0);
+
+  setCursor("churn_scan_rowid", maxRowid("session_evt"));
+  const r = detectChurn(getCursor("churn_scan_rowid"));
+  assert.equal(count("anomaly", 80), 0, "déco-reco inerte (aucune autre activité) : pas d'anomalie");
+  assert.equal(count("anomaly", 81), 1, "chat dans la fenêtre : anomalie déco-reco");
+  assert.equal(count("anomaly", 82), 1, "ramassage d'objets : anomalie déco-reco");
+  assert.equal(count("anomaly", 83), 1, "interaction conteneur : anomalie déco-reco");
+  assert.equal(count("anomaly", 84), 1, "interaction blocs (porte…) : anomalie déco-reco");
+  assert.ok(r.skipped.no_activity >= 1, "la fenêtre inerte est comptée dans skipped.no_activity");
+  const ev = JSON.parse((db.prepare("SELECT evidence_json e FROM incident WHERE uid=81").get() as { e: string }).e);
+  assert.equal(ev.chat_messages, 1, "les activités sont détaillées dans la preuve");
 });
 
 test("hasOverlappingIncident : chevauchement strict et discriminants", () => {

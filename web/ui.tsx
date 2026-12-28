@@ -1,6 +1,6 @@
 /** Primitives d'interface partagées (cartes, pastilles, barres). */
 import type { ReactNode } from "react";
-import { severityClass, stateClass, STATUS_LABEL, STATUS_CLASS, KIND_LABEL } from "./labels.js";
+import { severityClass, stateClass, STATUS_LABEL, STATUS_CLASS, kindLabel } from "./labels.js";
 
 export const Card = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="card">
@@ -24,8 +24,8 @@ export const StatusChip = ({ status, count = 0 }: { status: string; count?: numb
   </span>
 );
 
-export const KindChip = ({ kind }: { kind: string }) => (
-  <span className="chip public">{KIND_LABEL[kind] ?? kind}</span>
+export const KindChip = ({ kind, victimUid }: { kind: string; victimUid?: number | null }) => (
+  <span className="chip public">{kindLabel(kind, victimUid)}</span>
 );
 
 export const Bar = ({ value, max = 100 }: { value: number; max?: number }) => (

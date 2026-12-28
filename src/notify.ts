@@ -52,12 +52,19 @@ interface IncidentRow {
   window_end: number | null;
 }
 
-const KIND_LABEL: Record<string, string> = { theft: "Vol", theft_shared: "Vol entre copropriétaires", dupe: "Duplication", grief: "Grief", anomaly: "Anomalie", chat: "Propos" };
+const KIND_LABEL: Record<string, string> = { theft: "Vol", theft_shared: "Vol entre copropriétaires", dupe: "Duplication", grief: "Grief", chat: "Propos" };
+
+/** La nature « anomaly » couvre deux détecteurs : déco-reco (reconnexions répétées, sans victime)
+ *  et TNT (posée dans la zone d'autrui, avec victime). */
+function kindLabel(i: { kind: string; victim_uid: number | null }): string {
+  if (i.kind === "anomaly") return i.victim_uid === null ? "Déco-reco" : "TNT";
+  return KIND_LABEL[i.kind] ?? i.kind;
+}
 
 function formatDiscordMessage(i: IncidentRow): string {
   const loc = i.x !== null ? `x=${i.x} y=${i.y} z=${i.z}` : "?";
   const lines = [
-    `**${KIND_LABEL[i.kind] ?? i.kind}** — sévérité **${i.severity}**`,
+    `**${kindLabel(i)}** — sévérité **${i.severity}**`,
     `Acteur : ${i.name ?? "?"}`,
     i.victim_name ? `Propriétaire lésé : ${i.victim_name}` : "",
     i.container_key ? `Conteneur : \`${i.container_key}\` (retrait de ${i.amount ?? 0} objets)` : "",

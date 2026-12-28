@@ -1,7 +1,7 @@
 /** Alertes : filtres, flux en direct, preuve décodée et suivi administrateur (statut + note). */
 import { useEffect, useState } from "react";
 import { api, csvUrl, fmtDate, fmtNum, type FullIncident, type IncidentRow } from "../api.js";
-import { FLAG_CLASS, FLAG_LABEL, KIND_LABEL, STATUS_CLASS, STATUS_LABEL, coordText } from "../labels.js";
+import { FLAG_CLASS, FLAG_LABEL, KIND_LABEL, STATUS_CLASS, STATUS_LABEL, coordText, kindLabel } from "../labels.js";
 import { Card, Sev, StatusChip, KindChip, Toast, Long } from "../ui.js";
 import { useLive } from "../live.js";
 
@@ -32,6 +32,10 @@ const EV_LABELS: Record<string, string> = {
   session_rowids: "lignes de session",
   logins: "connexions",
   logouts: "déconnexions",
+  chat_messages: "messages du chat",
+  item_pickups: "objets ramassés",
+  container_events: "interactions conteneurs",
+  block_interactions: "interactions blocs (portes, leviers…)",
   positions: "positions relevées",
   tnt_count: "TNT posés",
   message: "message",
@@ -143,7 +147,7 @@ export default function AlertsPage({ route }: { route: string }) {
               <tbody>
                 {live.liveIncidents.slice(0, 6).map((li, i) => (
                   <tr key={`${li.id}:${i}`} onClick={() => { location.hash = `#/alerts/${li.id}`; }}>
-                    <td><KindChip kind={li.kind} /></td>
+                    <td><KindChip kind={li.kind} victimUid={li.victim_uid} /></td>
                     <td><Sev sev={li.severity} /></td>
                     <td>{li.name ?? "-"} → {li.victim_name ?? "-"}</td>
                     <td className="muted">{coordText(li.x, li.y, li.z)}</td>
@@ -159,7 +163,7 @@ export default function AlertsPage({ route }: { route: string }) {
           <label>nature</label>
           <select value={kind} onChange={(e) => { setKind(e.target.value); setPage(0); }}>
             {KINDS.map((k) => (
-              <option key={k} value={k}>{k === "" ? "toutes" : KIND_LABEL[k] ?? k}</option>
+              <option key={k} value={k}>{k === "" ? "toutes" : k === "anomaly" ? "Déco-reco / TNT" : KIND_LABEL[k] ?? k}</option>
             ))}
           </select>
 
@@ -204,7 +208,7 @@ export default function AlertsPage({ route }: { route: string }) {
             {items.map((i) => (
               <tr key={i.id} onClick={() => { location.hash = `#/alerts/${i.id}`; }}>
                 <td>{fmtDate(i.created_at)}</td>
-                <td><KindChip kind={i.kind} /></td>
+                <td><KindChip kind={i.kind} victimUid={i.victim_uid} /></td>
                 <td><Sev sev={i.severity} /></td>
                 <td>{i.actor ?? "-"}</td>
                 <td>{i.victim ?? "-"}</td>
@@ -249,7 +253,7 @@ function IncidentDetail({ detail, note, setNote, patch }: {
   return (
     <>
       <div className="grid cols-2">
-        <Card title={`Incident n° ${detail.id} · ${KIND_LABEL[detail.kind] ?? detail.kind}`}>
+        <Card title={`Incident n° ${detail.id} · ${kindLabel(detail.kind, detail.victim_uid)}`}>
           {detail.test === 1 ? <p className="muted">issu d'une simulation de validation (masqué des alertes)</p> : null}
           <div className="kv"><span className="k">sévérité</span><b><Sev sev={detail.severity} /></b></div>
           <div className="kv"><span className="k">statut</span><b><StatusChip status={detail.status} /></b></div>
