@@ -19,7 +19,7 @@ for (const f of [DB_FILE, DB_FILE + "-wal", DB_FILE + "-shm"]) fs.rmSync(f, { fo
 process.env.CP_SQLITE_FILE = DB_FILE;
 process.env.CP_ADMIN_TOKEN = "jeton-de-test-dedup";
 
-const { db } = await import("../src/db.js");
+const { db, cleanupChurnDuplicates } = await import("../src/db.js");
 const { detectChurn, detectTnt } = await import("../src/analysis/anomaly.js");
 const { detectGrief } = await import("../src/analysis/grief.js");
 const { detectDupes, dupeScanCursors, setDupeScanCursors } = await import("../src/analysis/dupe.js");
@@ -209,6 +209,37 @@ test("hasOverlappingIncident : chevauchement strict et discriminants", () => {
   assert.equal(fn("theft", 6, 150, 300, "container_key=?", ["k1"]), false, "autre uid");
   assert.equal(fn("dupe", 5, 150, 300, "container_key=?", ["k1"]), false, "autre kind");
   assert.equal(fn("theft", 5, 150, 300, "container_key=?", ["k2"]), false, "autre conteneur (discriminant)");
+});
+
+test("nettoyage unique : les doublons churn existants passent en « deleted », le plus ancien est gardé", () => {
+  db.prepare("DELETE FROM incident").run();
+  const ins = db.prepare(
+    `INSERT INTO incident(kind,severity,uid,victim_uid,flag,test,window_start,window_end,evidence_json,status,created_at)
+     VALUES('anomaly',50,?,?,?,0,?,?, '{}','new',?)`
+  );
+  // created_at 1..7 sert de marqueur unique (les autres tests utilisent Date.now()).
+  // uid 40 : chaîne de chevauchement + fenêtre séparée + TNT + signalé « bug ».
+  ins.run(40, null, null, 1000, 2000, 1);     // le plus ancien → gardé
+  ins.run(40, null, null, 1500, 2500, 2);     // chevauche 1 → deleted
+  ins.run(40, null, null, 100000, 101000, 3); // pas de chevauchement → gardé
+  ins.run(40, 7, null, 1500, 2500, 4);        // TNT (victime) → non concerné
+  ins.run(40, null, "bug", 1500, 2500, 5);    // signalé « bug » en doublon → deleted aussi
+  // uid 41 : un réel (test=0) face à un aîné simulation (test=1) → le réel est gardé.
+  ins.run(41, null, null, 1500, 2500, 6);
+  db.prepare("UPDATE incident SET test=1 WHERE created_at=6").run(); // devient une simulation
+  ins.run(41, null, null, 1500, 2500, 7);     // aîné test=1 ignoré → gardé
+  const n = cleanupChurnDuplicates();
+  assert.equal(n, 2, "seuls les deux doublons réels (created_at 2 et 5) sont marqués");
+  const st = db.prepare("SELECT created_at ca,status,test FROM incident WHERE created_at <= 7 ORDER BY created_at").all() as
+    { ca: number; status: string; test: number }[];
+  const byCa = new Map(st.map((r) => [r.ca, r]));
+  assert.equal(byCa.get(1)!.status, "new", "le plus ancien est gardé");
+  assert.equal(byCa.get(2)!.status, "deleted", "doublon réel → deleted");
+  assert.equal(byCa.get(3)!.status, "new", "fenêtre non chevauchante → gardée");
+  assert.equal(byCa.get(4)!.status, "new", "TNT (victime) non concerné");
+  assert.equal(byCa.get(5)!.status, "deleted", "doublon signalé « bug » → deleted aussi");
+  assert.equal(byCa.get(6)!.status, "new", "simulation test=1 jamais touchée");
+  assert.equal(byCa.get(7)!.status, "new", "réel face à un aîné test=1 → gardé");
 });
 
 test.after(() => {

@@ -280,6 +280,35 @@ db.exec("CREATE INDEX IF NOT EXISTS ix_blk_chunk ON blk(wid, (x>>4), (z>>4), act
 // Fenêtre de rowid par chunk : un lot inséré se lit sans relire tout l'historique du chunk.
 db.exec("CREATE INDEX IF NOT EXISTS ix_blk_chunk_row ON blk(wid, (x>>4), (z>>4), rowid)");
 
+/** Nettoyage unique (décembre 2026) : le curseur d'analyse au glissement produisait des doublons
+ *  churn (même joueur, fenêtres qui se chevauchent). La garde structurelle hasOverlappingIncident
+ *  empêche désormais les nouveaux ; celui-ci marque les doublons existants en « deleted »
+ *  (réversible : le statut « deleted » se re-filtre dans l'UI), en gardant le plus ancien par
+ *  joueur. Les incidents de test (test=1, simulations) ne sont jamais touchés. */
+export function cleanupChurnDuplicates(): number {
+  const res = db.prepare(
+    `UPDATE incident SET status='deleted'
+     WHERE kind='anomaly' AND victim_uid IS NULL AND test=0 AND status<>'deleted'
+       AND EXISTS (
+         SELECT 1 FROM incident o
+         WHERE o.kind='anomaly' AND o.victim_uid IS NULL AND o.test=0 AND o.uid=incident.uid
+           AND o.id < incident.id
+           AND o.window_start < incident.window_end AND o.window_end > incident.window_start
+       )`
+  ).run();
+  return res.changes;
+}
+
+/** Migration de données jouée au plus une fois (jeton dans analysis_state). */
+function runOnce(key: string, fn: () => number, label: string): void {
+  if (db.prepare("SELECT 1 FROM analysis_state WHERE key=?").get(key)) return;
+  const n = fn();
+  db.prepare("INSERT INTO analysis_state(key,value) VALUES(?,?)").run(key, String(n));
+  if (n > 0) console.log(`[db] ${label} : ${n} incident(s) passé(s) en « deleted »`);
+}
+
+runOnce("cleanup_churn_dedup_v1", cleanupChurnDuplicates, "nettoyage anti-doublon churn");
+
 // FTS5 sur le chat : la création échoue si la brique n'est pas compilée.
 try {
   db.exec(`
