@@ -7,7 +7,7 @@
  *     joueur dans un autre monde, en fenêtre courte.
  *  Les hoppers/panneaux/redstone ne sont pas des signatures : on ne surveille que ces trois motifs. */
 import { db, getSetting } from "../db.js";
-import { eventKey, insertIncident, checkIncidentArgs, getCursor, setCursor, DUPE_COLS } from "./cursor.js";
+import { eventKey, insertIncident, checkIncidentArgs, hasOverlappingIncident, getCursor, setCursor, DUPE_COLS } from "./cursor.js";
 
 interface Th { [k: string]: number }
 interface Wt { [k: string]: number }
@@ -123,6 +123,16 @@ function groundGroup(
 
   const surplus = pickVol + spawnVol - dropVol - brokenNearby;
   if (surplus < minSurplus) return 0;
+
+  // Garde anti-doublon : la fenêtre tronquée par le glissement du curseur chevauche l'incident
+  // existant. Le discriminant « signature » évite toute confusion avec les dupes de pose ou de clone.
+  if (
+    hasOverlappingIncident(
+      "dupe", first.uid, first.time, last.time,
+      "container_key IS NULL AND item_id=? AND json_extract(evidence_json,'$.signature')='ground_creation'",
+      [first.type_id]
+    )
+  ) return 0;
 
   const base = w.dupe_base ?? 45;
   const surplusPart = Math.min(w.dupe_amount_max ?? 25, (surplus / 64) * 10);

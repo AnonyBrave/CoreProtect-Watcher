@@ -31,6 +31,25 @@ export function eventKey(table: string, rowid: number): number {
   return (TABLE_TAG[table] ?? 0) + rowid;
 }
 
+/** Anti-doublon structurel : le rejeu du curseur (back) avance à chaque cycle au gré de l'ingestion.
+ *  Quand il dépasse le premier événement d'un groupe, la fenêtre re-segmentée porte une clé
+ *  event_rowid différente que l'index unique ne retient plus — d'où des doublons à chaque cycle.
+ *  On refuse donc de créer un incident dont la fenêtre chevauche un incident déjà existant pour
+ *  le même détecteur (kind + discriminants éventuels : victime, conteneur, cluster, signature…). */
+export function hasOverlappingIncident(
+  kind: string,
+  uid: number,
+  start: number,
+  end: number,
+  extraSql = "",
+  extraParams: readonly unknown[] = []
+): boolean {
+  const where = extraSql ? ` AND ${extraSql}` : "";
+  return db
+    .prepare(`SELECT 1 FROM incident WHERE kind=? AND uid=? AND window_start<? AND window_end>?${where} LIMIT 1`)
+    .get(kind, uid, end, start, ...extraParams) !== undefined;
+}
+
 /** Colonnes d'un incident selon la nature de la preuve (le nom est un paramètre, pas une literal). */
 const BASE_COLS = ["kind", "severity", "uid", "wid", "x", "y", "z"];
 const TAIL_COLS = ["evidence_json", "status", "created_at", "event_rowid"];

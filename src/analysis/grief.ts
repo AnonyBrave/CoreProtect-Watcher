@@ -2,7 +2,7 @@
 import { db, getSetting } from "../db.js";
 import { homeOfPoint } from "./houses.js";
 import { builtNear, chatNear, sessionOpen } from "./theft.js";
-import { eventKey, insertIncident, checkIncidentArgs, GRIEF_COLS } from "./cursor.js";
+import { eventKey, insertIncident, checkIncidentArgs, hasOverlappingIncident, GRIEF_COLS } from "./cursor.js";
 
 interface Th { [k: string]: number }
 interface Wt { [k: string]: number }
@@ -78,7 +78,7 @@ export function detectGrief(scanFromRowid: number): { created: number; eventsSca
      ORDER BY time, rowid`
   ).all(scanFromRowid) as BreakEvent[];
 
-  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, own_zone: 0 };
+  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, own_zone: 0, duplicate_window: 0 };
   const candidates: BreakEvent[] = [];
   for (const e of evs) {
     if ((fakeStmt.get(e.uid) as { is_fake: number } | undefined)?.is_fake ?? 1) { skipped.fake_user++; continue; }
@@ -107,6 +107,18 @@ export function detectGrief(scanFromRowid: number): { created: number; eventsSca
     for (const r of runs) {
       if (!r.victim_uid || r.victim_uid === r.uid) continue;
       const first = r.events[0];
+      const griefEnd = r.events[r.events.length - 1].time;
+      // Garde anti-doublon : la salve tronquée par le glissement du curseur chevauche l'incident
+      // existant (même agresseur, même victime, même cluster).
+      if (
+        hasOverlappingIncident(
+          "grief", r.uid, first.time, griefEnd,
+          "victim_uid=? AND json_extract(evidence_json,'$.cluster_id')=?", [r.victim_uid, r.cluster_id]
+        )
+      ) {
+        skipped.duplicate_window++;
+        continue;
+      }
       const info = clusterInfo.get(r.cluster_id) as
         | { uid: number; kind: string; xmin: number; xmax: number; zmin: number; zmax: number }
         | undefined;

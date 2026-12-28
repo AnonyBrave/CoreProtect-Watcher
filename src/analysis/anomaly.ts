@@ -2,7 +2,7 @@
 import { db, getSetting } from "../db.js";
 import { homeOfPoint } from "./houses.js";
 import { chatNear } from "./theft.js";
-import { eventKey, insertIncident, checkIncidentArgs, TNT_COLS, CHURN_COLS } from "./cursor.js";
+import { eventKey, insertIncident, checkIncidentArgs, hasOverlappingIncident, TNT_COLS, CHURN_COLS } from "./cursor.js";
 
 interface Th { [k: string]: number }
 interface Wt { [k: string]: number }
@@ -31,7 +31,7 @@ export function detectChurn(scanFromRowid: number): { created: number; eventsSca
   const window = t.churn_window_sec ?? 86400; // une journée d'observations par joueur
   const maxPlaced = t.churn_max_placed ?? 5;
 
-  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, below_threshold: 0 };
+  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, below_threshold: 0, duplicate_window: 0 };
 
   const byUid = new Map<number, SessionEvent[]>();
   for (const r of rows) {
@@ -63,6 +63,14 @@ export function detectChurn(scanFromRowid: number): { created: number; eventsSca
       const built = (placedCount.get(uid, startT, endT) as { n: number }).n;
       if (built > maxPlaced) { skipped.below_threshold += seg.length; continue; }
 
+      const segEnd = seg[seg.length - 1].time;
+      // Le rejeu du curseur peut re-segmenter la même journée avec un premier événement différent
+      // (clé event_rowid différente) : on refuse toute fenêtre qui chevauche un churn déjà créé.
+      if (hasOverlappingIncident("anomaly", uid, startT, segEnd, "victim_uid IS NULL")) {
+        skipped.duplicate_window++;
+        continue;
+      }
+
       const first = seg[0];
       const base = w.churn_base ?? 25;
       const loginPart = Math.min(w.grief_amount_max ?? 20, logins * 1.5);
@@ -79,7 +87,7 @@ export function detectChurn(scanFromRowid: number): { created: number; eventsSca
       };
 
       const vals: unknown[] = [
-        "anomaly", severity, uid, first.wid, first.x, first.y, first.z, startT, seg[seg.length - 1].time,
+        "anomaly", severity, uid, first.wid, first.x, first.y, first.z, startT, segEnd,
         JSON.stringify(evidence), "new", Math.floor(Date.now() / 1000), eventKey("session_evt", first.rowid),
       ];
       checkIncidentArgs(CHURN_COLS, vals);
@@ -105,7 +113,7 @@ export function detectTnt(scanFromRowid: number): { created: number; eventsScann
   const window = t.grief_window_sec ?? 300;
   const minTnt = t.tnt_min_blocks ?? 4;
 
-  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, wild: 0 };
+  const skipped: Record<string, number> = { fake_user: 0, whitelisted: 0, wild: 0, duplicate_window: 0 };
 
   const byZone = new Map<string, BlkEvent[]>();
   for (const r of rows) {
@@ -133,6 +141,18 @@ export function detectTnt(scanFromRowid: number): { created: number; eventsScann
 
     arr.sort((a, b) => a.time - b.time);
     const first = arr[0];
+    const tntEnd = arr[arr.length - 1].time;
+    // Même garde que le churn : après glissement du curseur, la zone re-détectée chevauche
+    // l'incident existant (même victime, même cluster).
+    if (
+      hasOverlappingIncident(
+        "anomaly", uid, first.time, tntEnd,
+        "victim_uid IS NOT NULL AND json_extract(evidence_json,'$.cluster_id')=?", [clusterId]
+      )
+    ) {
+      skipped.duplicate_window++;
+      continue;
+    }
     const base = w.tnt_base ?? 30;
     const countPart = Math.min(w.grief_amount_max ?? 25, arr.length * 2);
     const houseBonus = info.kind === "house" ? w.house_bonus ?? 20 : 0;
@@ -152,7 +172,7 @@ export function detectTnt(scanFromRowid: number): { created: number; eventsScann
 
     const valsTnt: unknown[] = [
       "anomaly", severity, uid, wid, first.x, first.y, first.z, info.uid, arr.length,
-      first.time, arr[arr.length - 1].time, JSON.stringify(evidence),
+      first.time, tntEnd, JSON.stringify(evidence),
       "new", Math.floor(Date.now() / 1000), eventKey("blk", first.rowid),
     ];
     checkIncidentArgs(TNT_COLS, valsTnt);

@@ -1,7 +1,7 @@
 /** Détecteur de vol : retrait d'un conteneur attribué à un autre joueur. */
 import { db, getSetting } from "../db.js";
 import { homeOfPoint } from "./houses.js";
-import { eventKey, getCursor, setCursor, insertIncident, checkIncidentArgs, THEFT_COLS } from "./cursor.js";
+import { eventKey, getCursor, setCursor, insertIncident, checkIncidentArgs, hasOverlappingIncident, THEFT_COLS } from "./cursor.js";
 
 interface Th { [k: string]: number }
 interface Wt { [k: string]: number }
@@ -185,6 +185,9 @@ export function detectTheft(scanFromRowid: number): { created: number; eventsSca
 
   db.transaction(() => {
     for (const s of salvos) {
+      // Garde anti-doublon : le rejeu du curseur ne doit pas re-créer une salve déjà signalée
+      // (même joueur, même conteneur, fenêtres qui se chevauchent).
+      if (hasOverlappingIncident("theft", s.uid, s.start, s.end, "container_key=?", [s.phys_key])) continue;
       const o = owners.get(s.phys_key) as { owner_uid: number };
       const base = w.base ?? 40;
       const amountPart = Math.min(w.amount_max ?? 30, (s.total_amount / 64) * 10);
@@ -228,6 +231,7 @@ export function detectTheft(scanFromRowid: number): { created: number; eventsSca
     const ratio = t.member_wdr_ratio ?? 3.0;
     const minVol = t.member_min_volume ?? 64;
     for (const s of pairGroups(memberEvts)) {
+      if (hasOverlappingIncident("theft_shared", s.uid, s.start, s.end, "container_key=?", [s.phys_key])) continue;
       const cs = shareOf.get(s.phys_key, s.uid) as
         | { co_owner: number; score: number; share: number; events: number; dep_vol: number; wdr_vol: number, name: string } | undefined;
       if (!cs || cs.wdr_vol < minVol) continue;

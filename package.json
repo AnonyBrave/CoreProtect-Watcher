@@ -10,7 +10,8 @@
     "docker:build": "docker build -t coreprotect-watcher:local .",
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx test/dedup.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.0",

@@ -222,6 +222,8 @@ CREATE TABLE IF NOT EXISTS incident (
 );
 CREATE INDEX IF NOT EXISTS ix_incident_time ON incident(created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_incident_dedupe ON incident(kind, event_rowid);
+-- Garde anti-doublon par fenêtre (hasOverlappingIncident) : kind + uid + début de fenêtre.
+CREATE INDEX IF NOT EXISTS ix_incident_overlap ON incident(kind, uid, window_start);
 
 CREATE TABLE IF NOT EXISTS player_score (
   uid INTEGER, day INTEGER,
